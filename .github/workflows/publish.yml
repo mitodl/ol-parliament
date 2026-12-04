@@ -70,7 +70,9 @@ jobs:
       group: publish-pypi-${{ needs.build.outputs.version }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    environment: pypi
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ol-parliament
     permissions:
       id-token: write # OIDC trusted publishing
     outputs:
@@ -78,14 +80,15 @@ jobs:
 
     steps:
       # Check again now this run holds the lock: a run from another commit may
-      # have uploaded this version (even partly) while this one queued. A re-run
-      # (attempt 2+) reuses this run's own files, so it may finish a partial upload.
+      # have uploaded this version (even partly) while this one queued. Every
+      # attempt checks, so no re-run (of failed jobs or the whole run) can add to a
+      # version that's already there: finish a partial upload by hand from this
+      # run's artifact, or release a new version.
       - name: Recheck PyPI under the publish lock
         id: recheck
         env:
           PACKAGE_VERSION: ${{ needs.build.outputs.version }}
         run: |
-          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then echo "upload=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           status="$(curl -s --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ol-parliament/${PACKAGE_VERSION}/json")"
           case "$status" in
             200) echo "${PACKAGE_VERSION} is already on PyPI; skipping publish." ;;
@@ -103,9 +106,6 @@ jobs:
         id: publish
         if: steps.recheck.outputs.upload == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          # On a re-run, skip the files the first attempt already uploaded.
-          skip-existing: true
 
       # Without a matching trusted publisher the upload fails with a 400 (new
       # project) or a 403 (existing project), and neither names the page to fix.
