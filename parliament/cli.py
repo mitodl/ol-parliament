@@ -69,7 +69,7 @@ def is_finding_filtered(finding, minimum_severity="LOW"):
 
 def print_finding(finding, minimal_output=False, json_output=False):
     if minimal_output:
-        print("{}".format(finding.issue))
+        print(f"{finding.issue}")
     elif json_output:
         print(
             json.dumps(
@@ -85,13 +85,7 @@ def print_finding(finding, minimal_output=False, json_output=False):
         )
     else:
         print(
-            "{} - {} - {} - {} - {}".format(
-                finding.severity,
-                finding.title,
-                finding.description,
-                finding.detail,
-                finding.location,
-            )
+            f"{finding.severity} - {finding.title} - {finding.description} - {finding.detail} - {finding.location}"
         )
 
 
@@ -200,7 +194,7 @@ def main(argv):
     parser.add_argument(
         "--version",
         action="version",
-        version="%(prog)s {version}".format(version=__version__),
+        version=f"%(prog)s {__version__}",
     )
     args = parser.parse_args(args=argv[1:])
 
