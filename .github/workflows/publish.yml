@@ -4,7 +4,6 @@ name: Publish ol-parliament to PyPI
 on:
   push:
     branches: [main]
-    paths: ["pyproject.toml"]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +16,7 @@ jobs:
     outputs:
       new-version: ${{ steps.version.outputs.new }}
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,17 +30,26 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      - name: Check whether this version is already on PyPI
+      # ol-release (mitol-release-tools) decides what's unpublished, as in ol-django:
+      # 404 on PyPI means publish, 200 means skip, anything else fails the run.
+      - name: Find an unpublished version
         id: version
         run: |
-          version="$(uv version --short)"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          status="$(curl -s --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ol-parliament/${version}/json")"
-          case "$status" in
-            200) echo "new=false" >> "$GITHUB_OUTPUT"; echo "${version} is already on PyPI; skipping publish." ;;
-            404) echo "new=true" >> "$GITHUB_OUTPUT"; echo "${version} is not on PyPI yet; publishing." ;;
-            *) echo "Unexpected HTTP ${status} from PyPI" >&2; exit 1 ;;
-          esac
+          matrix="$(uv run --frozen ol-release publish matrix)"
+          entry="$(jq -c '.include[0] // empty' <<<"$matrix")"
+          if [ -z "$entry" ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "$(uv version --short) is already on PyPI; skipping publish."
+            exit 0
+          fi
+          version="$(jq -r .version <<<"$entry")"
+          tag="$(jq -r .tag <<<"$entry")"
+          # These name the publish lock and the git tag, so accept only a plain version.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$tag" == "v$version" ]]; then
+            echo "Unexpected version/tag from ol-release: ${version} ${tag}" >&2
+            exit 1
+          fi
+          { echo "new=true"; echo "version=${version}"; echo "tag=${tag}"; } >> "$GITHUB_OUTPUT"
 
       # PyPI never accepts a version number twice, so test the merged commit first.
       - name: Run unit tests
@@ -132,7 +141,7 @@ jobs:
       - name: Tag the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           for remaining in 2 1 0; do
             if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
