@@ -41,8 +41,11 @@ jobs:
       # place the version is declared has to agree before it lands.
       - name: Versions
         run: uv run --frozen ol-release version check
-      # Every change needs a changelog fragment; Renovate's PRs are exempt, as in
-      # ol-django. On main the diff against origin/main is empty, so it passes.
+      # Every change needs a changelog fragment, checked against the PR's base.
+      # Renovate's PRs are exempt (by PR author, which GitHub sets). On main the
+      # diff against origin/main is empty, so it passes.
       - name: Changelog
         if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'renovate[bot]'
-        run: uv run --frozen ol-release changelog check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: uv run --frozen ol-release changelog check --base "$BASE"
