@@ -2,7 +2,13 @@
 This library is a linter for AWS IAM policies.
 """
 
-__version__ = "1.7.1"
+from importlib import metadata as _metadata
+
+# pyproject.toml is the only place the version is set.
+try:
+    __version__ = _metadata.version("ol-parliament")
+except _metadata.PackageNotFoundError:  # bin/parliament run from an uninstalled checkout
+    __version__ = "0+unknown"
 
 import fnmatch
 import functools
