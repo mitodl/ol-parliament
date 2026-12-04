@@ -33,6 +33,7 @@ dev = [
   "beautifulsoup4",
   "requests",
   "pytest-cov>=7.0.0",
+  "mitol-release-tools==2026.11.6 ; python_full_version >= '3.11'",
 ]
 
 [project.urls]
@@ -48,6 +49,25 @@ parliament = "parliament.cli:cli"
 exclude-newer = "7d"
 required-version = ">=0.9.17"
 package = true
+
+[tool.uv.exclude-newer-package]
+# Our own release tooling, pinned exactly in the dev group, so it skips the 7-day cooldown (as in ol-django).
+mitol-release-tools = "0d"
+
+[tool.ol-release]
+layout = "single"
+
+[tool.bumpver]
+current_version = "1.7.1"
+version_pattern = "MAJOR.MINOR.PATCH"
+
+[tool.bumpver.file_patterns]
+"pyproject.toml" = [
+    'version = "{version}"',
+]
+"parliament/__init__.py" = [
+    '__version__ = "{version}"',
+]
 
 [build-system]
 requires = ["hatchling"]

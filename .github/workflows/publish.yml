@@ -1,33 +1,70 @@
 name: Publish ol-parliament to PyPI
 
+# Publishes when a merge to main carries a version that isn't on PyPI yet.
 on:
-  release:
-    types: [created]
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: Build distribution
     runs-on: ubuntu-latest
+    outputs:
+      new-version: ${{ steps.version.outputs.new }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          python-version: "3.14"
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version-file: "pyproject.toml"
+      # ol-release (mitol-release-tools) decides what's unpublished, as in ol-django:
+      # 404 on PyPI means publish, 200 means skip, anything else fails the run.
+      - name: Find an unpublished version
+        id: version
+        run: |
+          matrix="$(uv run --frozen ol-release publish matrix)"
+          entry="$(jq -c '.include[0] // empty' <<<"$matrix")"
+          if [ -z "$entry" ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "$(uv version --short) is already on PyPI; skipping publish."
+            exit 0
+          fi
+          version="$(jq -r .version <<<"$entry")"
+          tag="$(jq -r .tag <<<"$entry")"
+          # These name the publish lock and the git tag, so accept only a plain version.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$tag" == "v$version" ]]; then
+            echo "Unexpected version/tag from ol-release: ${version} ${tag}" >&2
+            exit 1
+          fi
+          { echo "new=true"; echo "version=${version}"; echo "tag=${tag}"; } >> "$GITHUB_OUTPUT"
+
+      # PyPI never accepts a version number twice, so test the merged commit first.
+      - name: Run unit tests
+        if: steps.version.outputs.new == 'true'
+        run: |
+          uv sync --frozen
+          uv run pytest tests/unit
 
       - name: Build package
+        if: steps.version.outputs.new == 'true'
         run: uv build
 
       - name: Upload distribution artifacts
-        uses: actions/upload-artifact@v4
+        if: steps.version.outputs.new == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: dist
           path: dist/
@@ -35,19 +72,88 @@ jobs:
   publish:
     name: Publish to PyPI
     needs: build
+    # workflow_dispatch can run on any branch; only main publishes.
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.new-version == 'true'
+    # Uploads of one version run one at a time.
+    concurrency:
+      group: publish-pypi-${{ needs.build.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/ol-parliament
     permissions:
       id-token: write # OIDC trusted publishing
+    outputs:
+      uploaded: ${{ steps.recheck.outputs.upload }}
 
     steps:
+      # Check again now this run holds the lock: a run from another commit may
+      # have uploaded this version (even partly) while this one queued. Every
+      # attempt checks, so no re-run (of failed jobs or the whole run) can add to a
+      # version that's already there: finish a partial upload by hand from this
+      # run's artifact, or release a new version.
+      - name: Recheck PyPI under the publish lock
+        id: recheck
+        env:
+          PACKAGE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          status="$(curl -s --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ol-parliament/${PACKAGE_VERSION}/json")"
+          case "$status" in
+            200) echo "${PACKAGE_VERSION} is already on PyPI; skipping publish." ;;
+            404) echo "upload=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unexpected HTTP ${status} from PyPI" >&2; exit 1 ;;
+          esac
+
       - name: Download distribution artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: dist
           path: dist/
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        id: publish
+        if: steps.recheck.outputs.upload == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+      # Without a matching trusted publisher the upload fails with a 400 (new
+      # project) or a 403 (existing project), and neither names the page to fix.
+      - name: Explain a failed upload
+        if: failure() && steps.publish.outcome == 'failure'
+        run: |
+          publisher="owner mitodl, repository ${{ github.event.repository.name }}, workflow publish.yml, environment pypi"
+          echo "::error::If the upload failed with a 400 or 403 from upload.pypi.org, no trusted" \
+            "publisher on ol-parliament matches all of: ${publisher}. Check" \
+            "https://pypi.org/manage/project/ol-parliament/settings/publishing/ and re-run this job."
+
+  tag:
+    name: Tag the release
+    # Only the run that uploaded, and only after the upload succeeded, so a tag
+    # always means this commit's files are on PyPI.
+    needs: [build, publish]
+    if: needs.publish.outputs.uploaded == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release tag
+    steps:
+      # Through the API: there is no checkout, and a missed tag is not retried
+      # later because the version is already on PyPI.
+      - name: Tag the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          for remaining in 2 1 0; do
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+              echo "Tag ${TAG} already exists."; exit 0
+            fi
+            if gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${TAG}" -f "sha=${GITHUB_SHA}" --silent; then
+              exit 0
+            fi
+            if [ "$remaining" -eq 0 ]; then
+              echo "::error::Published ${TAG} but could not create the tag." \
+                "Create it with: git tag ${TAG} ${GITHUB_SHA} && git push origin ${TAG}"
+              exit 1
+            fi
+            sleep 5
+          done
