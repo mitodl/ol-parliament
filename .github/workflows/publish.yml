@@ -6,12 +6,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# One run at a time, so a queued run checks PyPI only after the previous one
-# has finished uploading and can't add files from another commit to a version.
-concurrency:
-  group: publish-pypi
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -21,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       new-version: ${{ steps.version.outputs.new }}
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +33,7 @@ jobs:
         id: version
         run: |
           version="$(uv version --short)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
           status="$(curl -s --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ol-parliament/${version}/json")"
           case "$status" in
             200) echo "new=false" >> "$GITHUB_OUTPUT"; echo "${version} is already on PyPI; skipping publish." ;;
@@ -68,6 +64,11 @@ jobs:
     needs: build
     # workflow_dispatch can run on any branch; only main publishes.
     if: github.ref == 'refs/heads/main' && needs.build.outputs.new-version == 'true'
+    # Uploads of one version run one at a time, so a second run sees the first
+    # run's files and skips, and can't add files from another commit.
+    concurrency:
+      group: publish-pypi-${{ needs.build.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: pypi
