@@ -56,7 +56,7 @@ def get_privilege_info(service, action):
                     privilege_info["service_resources"] = service_info["resources"]
                     privilege_info["service_conditions"] = service_info["conditions"]
                     return privilege_info
-    raise UnknownActionException("Unknown action {}:{}".format(service, action))
+    raise UnknownActionException(f"Unknown action {service}:{action}")
 
 
 def get_arn_format(resource_type, service_resources):
@@ -82,9 +82,7 @@ def get_arn_format(resource_type, service_resources):
             return arn_format
 
     raise Exception(
-        "Could not find the resource type {} in the service definition. {}".format(
-            resource_type, service_resources
-        )
+        f"Could not find the resource type {resource_type} in the service definition. {service_resources}"
     )
 
 
@@ -238,10 +236,10 @@ def is_value_in_correct_format_for_type(type_needed, values):
         # The json file should contain true or false, but due to being converted to a Python structure
         # this will be capitalized as True or False.
         if isinstance(value, bool):
-            value = "{}".format(value).lower()
+            value = f"{value}".lower()
 
         if type_needed not in regex_patterns:
-            raise Exception("Unknown type: {}".format(type_needed))
+            raise Exception(f"Unknown type: {type_needed}")
 
         regex = re.compile(regex_patterns[type_needed])
         if not regex.match(value):
@@ -270,7 +268,7 @@ def translate_documentation_types(str):
     elif str in ["Ip"]:
         return "Ip"
     else:
-        raise Exception("Unknown data format: {}".format(str))
+        raise Exception(f"Unknown data format: {str}")
 
 
 class Statement:
@@ -577,9 +575,7 @@ class Statement:
                 if not is_value_in_correct_format_for_type(condition_type, values):
                     self.add_finding(
                         "MISMATCHED_TYPE",
-                        detail="Type mismatch: {} requires a value of type {} but given {}".format(
-                            key, condition_type, values
-                        ),
+                        detail=f"Type mismatch: {key} requires a value of type {condition_type} but given {values}",
                         location=condition_block,
                     )
             else:
@@ -613,17 +609,13 @@ class Statement:
 
                     if condition_type is None:
                         raise Exception(
-                            "Action condition not found in service definition for {}".format(
-                                match
-                            )
+                            f"Action condition not found in service definition for {match}"
                         )
 
                     if not is_value_in_correct_format_for_type(condition_type, values):
                         self.add_finding(
                             "MISMATCHED_TYPE",
-                            detail="Type mismatch: {} requires a value of type {} but given {}".format(
-                                key, condition_type, values
-                            ),
+                            detail=f"Type mismatch: {key} requires a value of type {condition_type} but given {values}",
                             location=condition_block,
                         )
 
@@ -641,21 +633,13 @@ class Statement:
                         ):
                             self.add_finding(
                                 "MISMATCHED_TYPE_BUT_USABLE",
-                                detail="Type mismatch: {} requires a value of type {} but given {}".format(
-                                    operator,
-                                    operator_type_requirement,
-                                    translate_documentation_types(condition_type),
-                                ),
+                                detail=f"Type mismatch: {operator} requires a value of type {operator_type_requirement} but given {translate_documentation_types(condition_type)}",
                                 location=condition_block,
                             )
                         else:
                             self.add_finding(
                                 "MISMATCHED_TYPE",
-                                detail="Type mismatch: {} requires a value of type {} but given {}".format(
-                                    operator,
-                                    operator_type_requirement,
-                                    translate_documentation_types(condition_type),
-                                ),
+                                detail=f"Type mismatch: {operator} requires a value of type {operator_type_requirement} but given {translate_documentation_types(condition_type)}",
                                 location=condition_block,
                             )
 

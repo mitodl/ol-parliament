@@ -180,9 +180,7 @@ class Policy:
                 ):
                     self.add_finding(
                         "RESOURCE_POLICY_PRIVILEGE_ESCALATION",
-                        detail="Possible resource policy privilege escalation on {} due to s3:{} not being allowed, but does allow s3:{}".format(
-                            resource, object_privilege, bucket_privilege
-                        ),
+                        detail=f"Possible resource policy privilege escalation on {resource} due to s3:{object_privilege} not being allowed, but does allow s3:{bucket_privilege}",
                     )
 
         # Get the resource references we'll be using
@@ -279,7 +277,7 @@ class Policy:
                 if sids[sid] == 2:
                     self.add_finding(
                         "DUPLICATE_SID",
-                        detail="Duplicate Statement Id '{}' in policy".format(sid),
+                        detail=f"Duplicate Statement Id '{sid}' in policy",
                     )
 
         if not self.is_valid:
@@ -320,9 +318,7 @@ class Policy:
 
             if len(private_auditors) == 0 and private_auditors_custom_path is not None:
                 raise Exception(
-                    "No private auditors found at {}".format(
-                        private_auditors_custom_path
-                    )
+                    f"No private auditors found at {private_auditors_custom_path}"
                 )
 
             # Run them
@@ -341,10 +337,7 @@ class Policy:
             for importer, name, _ in pkgutil.iter_modules(
                 [community_auditors_directory_path]
             ):
-                full_package_name = "parliament.%s.%s" % (
-                    community_auditors_directory,
-                    name,
-                )
+                full_package_name = f"parliament.{community_auditors_directory}.{name}"
 
                 path_with_dots = full_package_name.replace("/", ".")
                 full_package_name = path_with_dots
