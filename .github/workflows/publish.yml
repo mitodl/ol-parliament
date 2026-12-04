@@ -64,8 +64,7 @@ jobs:
     needs: build
     # workflow_dispatch can run on any branch; only main publishes.
     if: github.ref == 'refs/heads/main' && needs.build.outputs.new-version == 'true'
-    # Uploads of one version run one at a time, so a second run sees the first
-    # run's files and skips, and can't add files from another commit.
+    # Uploads of one version run one at a time.
     concurrency:
       group: publish-pypi-${{ needs.build.outputs.version }}
       cancel-in-progress: false
@@ -77,6 +76,22 @@ jobs:
       id-token: write # OIDC trusted publishing
 
     steps:
+      # Check again now this run holds the lock: a run from another commit may
+      # have uploaded this version (even partly) while this one queued. A re-run
+      # (attempt 2+) reuses this run's own files, so it may finish a partial upload.
+      - name: Recheck PyPI under the publish lock
+        id: recheck
+        env:
+          PACKAGE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then echo "upload=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          status="$(curl -s --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ol-parliament/${PACKAGE_VERSION}/json")"
+          case "$status" in
+            200) echo "${PACKAGE_VERSION} is already on PyPI; skipping publish." ;;
+            404) echo "upload=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Unexpected HTTP ${status} from PyPI" >&2; exit 1 ;;
+          esac
+
       - name: Download distribution artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -84,7 +99,8 @@ jobs:
           path: dist/
 
       - name: Publish to PyPI
+        if: steps.recheck.outputs.upload == 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          # Two runs can both see a new version before either uploads it.
+          # On a re-run, skip the files the first attempt already uploaded.
           skip-existing: true
