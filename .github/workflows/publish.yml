@@ -1,33 +1,51 @@
 name: Publish ol-parliament to PyPI
 
+# Publishes when a merge to main carries a version that isn't on PyPI yet.
 on:
-  release:
-    types: [created]
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: Build distribution
     runs-on: ubuntu-latest
+    outputs:
+      new-version: ${{ steps.version.outputs.new }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
+          python-version: "3.14"
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version-file: "pyproject.toml"
+      - name: Check whether this version is already on PyPI
+        id: version
+        run: |
+          version="$(uv version --short)"
+          status="$(curl -s --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ol-parliament/${version}/json")"
+          case "$status" in
+            200) echo "new=false" >> "$GITHUB_OUTPUT"; echo "${version} is already on PyPI; skipping publish." ;;
+            404) echo "new=true" >> "$GITHUB_OUTPUT"; echo "${version} is not on PyPI yet; publishing." ;;
+            *) echo "Unexpected HTTP ${status} from PyPI" >&2; exit 1 ;;
+          esac
 
       - name: Build package
+        if: steps.version.outputs.new == 'true'
         run: uv build
 
       - name: Upload distribution artifacts
-        uses: actions/upload-artifact@v4
+        if: steps.version.outputs.new == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: dist
           path: dist/
@@ -35,6 +53,7 @@ jobs:
   publish:
     name: Publish to PyPI
     needs: build
+    if: needs.build.outputs.new-version == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -44,10 +63,13 @@ jobs:
 
     steps:
       - name: Download distribution artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: dist
           path: dist/
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # Two runs can both see a new version before either uploads it.
+          skip-existing: true
