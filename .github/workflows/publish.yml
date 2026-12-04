@@ -6,6 +6,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One run at a time, so a queued run checks PyPI only after the previous one
+# has finished uploading and can't add files from another commit to a version.
+concurrency:
+  group: publish-pypi
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
