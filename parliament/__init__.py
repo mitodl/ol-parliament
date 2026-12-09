@@ -2,7 +2,7 @@
 This library is a linter for AWS IAM policies.
 """
 
-__version__ = "1.7.1"
+__version__ = "1.8.0"
 
 import fnmatch
 import functools
