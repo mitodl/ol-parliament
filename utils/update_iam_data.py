@@ -128,7 +128,7 @@ for filename in [f for f in listdir(mypath) if isfile(join(mypath, f))]:
     if not filename.startswith("list_"):
         continue
 
-    with open(mypath + filename, "r") as f:
+    with open(mypath + filename) as f:
         soup = BeautifulSoup(f.read(), "html.parser")
         main_content = soup.find(id="main-content")
         if main_content is None:
@@ -268,9 +268,7 @@ for filename in [f for f in listdir(mypath) if isfile(join(mypath, f))]:
 
                 if len(cells) != 3:
                     raise Exception(
-                        "Unexpected number of resource cells {} in {}".format(
-                            len(cells), filename
-                        )
+                        f"Unexpected number of resource cells {len(cells)} in {filename}"
                     )
 
                 resource = chomp(cells[0].text)
@@ -302,9 +300,7 @@ for filename in [f for f in listdir(mypath) if isfile(join(mypath, f))]:
 
                 if len(cells) != 3:
                     raise Exception(
-                        "Unexpected number of condition cells {} in {}".format(
-                            len(cells), filename
-                        )
+                        f"Unexpected number of condition cells {len(cells)} in {filename}"
                     )
 
                 condition = no_white_space(cells[0].text)

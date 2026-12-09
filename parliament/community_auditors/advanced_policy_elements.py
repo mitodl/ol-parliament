@@ -8,7 +8,7 @@ permissions, then Deny the ones explicitly listed. Instead, use an explicit
 Resource, Action or Principal in your Allow list.
 """
 
-from typing import Iterable
+from collections.abc import Iterable
 
 import jsoncfg
 

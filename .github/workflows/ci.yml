@@ -9,16 +9,20 @@ permissions:
   contents: read
 
 jobs:
-  python-tests:
-    name: python-tests
+  python-test-matrix:
+    name: python-tests (${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - name: Install
@@ -26,13 +30,25 @@ jobs:
       - name: Test
         run: uv run pytest tests/unit
 
+  # The required check is named python-tests, so this job reports the matrix under that name.
+  python-tests:
+    name: python-tests
+    if: always()
+    needs: python-test-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the matrix result
+        env:
+          RESULT: ${{ needs.python-test-matrix.result }}
+        run: test "$RESULT" = success
+
   release-checks:
     name: release-checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # the changelog check diffs against origin/main
+          fetch-depth: 0 # the changelog check needs the PR's base commit
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -42,10 +58,9 @@ jobs:
       - name: Versions
         run: uv run --frozen ol-release version check
       # Every change needs a changelog fragment, checked against the PR's base.
-      # Renovate's PRs are exempt (by PR author, which GitHub sets). On main the
-      # diff against origin/main is empty, so it passes.
+      # Renovate's PRs are exempt (by PR author, which GitHub sets).
       - name: Changelog
-        if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'renovate[bot]'
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'renovate[bot]'
         env:
-          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: uv run --frozen ol-release changelog check --base "$BASE"
