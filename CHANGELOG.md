@@ -14,4 +14,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- Most string formatting uses f-strings (ruff's pyupgrade rules). Output is unchanged.
+- Most string formatting uses f-strings. Output is unchanged.
